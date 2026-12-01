@@ -1,15 +1,15 @@
 {
   "name": "gemini-unity-architect",
-  "version": "2.0.0",
-  "description": "Windows Bridge & AI Game Architect for Unity (2D/3D/URP, Nano Banana 2.1 Sprites, PlayMode Auto-Test)",
+  "version": "3.0.0",
+  "description": "Installed Windows Desktop App & Bridge for Unity Game Generation (Gemini 4 Hydrogen High Thinking, 2D/3D/URP, Nano Banana 2.1, PlayMode Tester)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build-exe": "electron-builder --win portable --publish never"
+    "build-installer": "electron-builder --win nsis --x64 --publish never"
   },
   "build": {
     "appId": "com.adityasharma.geminiunityarchitect",
-    "productName": "GeminiUnityArchitect",
+    "productName": "Gemini Unity Architect",
     "directories": {
       "output": "dist"
     },
@@ -21,9 +21,23 @@
     ],
     "win": {
       "target": [
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Gemini Unity Architect",
+      "uninstallDisplayName": "Gemini Unity Architect",
+      "runAfterFinish": true
     }
   },
   "devDependencies": {

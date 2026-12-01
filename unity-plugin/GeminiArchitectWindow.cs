@@ -242,7 +242,7 @@ namespace GeminiArchitect
         private void OnGUI()
         {
             EditorGUILayout.Space(6);
-            EditorGUILayout.LabelField("Gemini Game Architect v2", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Gemini Game Architect v3", EditorStyles.boldLabel);
 
             EditorGUILayout.BeginHorizontal();
             int mIdx = Mathf.Max(0, Array.IndexOf(_models, _modelOverride));

@@ -1,14 +1,13 @@
-# Gemini Unity Architect v2 (Windows Bridge + Unity Editor Plugin)
+# Gemini Unity Architect v3 (Installed Windows App + Unity Editor Bridge)
 
-Connects Gemini 4 models (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, `gemini-3.8-flash`) with configurable thinking (`LOW`, `MEDIUM`, `HIGH`, `XHIGH`) and `gemini-nano-banana-2.1` sprites directly into every Unity project.
+## What's New in v3
+1. **Real Windows Installer (`Gemini Unity Architect Setup 3.0.0.exe`):** Installs properly onto Windows (allowing `C:\` or `D:\` install directory selection, Desktop & Start Menu shortcuts, Windows Apps & Features registration, System Tray background service, and optional auto-launch on Windows startup) instead of running as a temporary portable executable.
+2. **Explicit "Connect with Unity" Discovery & Folder Browser:**
+   - Scans Unity Hub (`projects-v1.json` / `projects.json`), Windows Registry (`HKCU\Software\Unity Technologies\Unity Editor 5.x`), and `C:\` / `D:\` project directories automatically.
+   - Includes a **Browse Unity Project / Workspace Folder** picker so you can select any individual Unity project or a parent workspace folder (e.g. `D:\UnityProjects`) to link every project inside it at once.
+3. **Full 2D/3D/URP + ProBuilder Generation, Nano Banana 2.1 PNG Sprites & 5s Automated PlayMode Tester.**
 
-## Features Included
-1. **Automated Unity PlayMode Test Runner & Runtime Error Auto-Fix:** Automatically runs a 5-second PlayMode verification pass after scene generation, catches any runtime `NullReferenceException` or component errors, sends stack traces + scene hierarchy to Gemini 4 Hydrogen, and patches scripts automatically.
-2. **2D & 3D + URP + ProBuilder Level Generation:** Generates 2D sprite games or 3D levels with Unity Primitives, procedural/ProBuilder Ramps & Stairs, URP Lit / Standard `.mat` materials, and 3D Rigidbodies/Colliders.
-3. **Direct Nano Banana 2.1 PNG Sprite Pipeline:** Downloads AI-generated PNG sprites directly from `gemini-nano-banana-2.1`, strips solid background corners into clean alpha transparency, and imports them as Unity `Sprite` assets.
-4. **GitHub Actions Windows `.exe` CI/CD:** Includes `.github/workflows/build-windows.yml` to compile a standalone portable Windows `.exe` automatically on GitHub.
-
-## Building on GitHub Actions
-1. Create a new repository on GitHub and upload all files from this ZIP package (including the `.github/workflows/build-windows.yml` folder).
-2. Open the **Actions** tab in your GitHub repository -> select **Build Windows EXE (Gemini Unity Architect)** -> click **Run workflow** (or push any commit).
-3. Download `GeminiUnityArchitect-Windows-EXE` from the workflow run's **Artifacts** section.
+## Building the Windows Installer on GitHub Actions
+1. Upload all files from this ZIP (including `.github/workflows/build-windows.yml`) to your GitHub repository.
+2. Open **Actions** -> **Build Windows Installer (Gemini Unity Architect)** -> **Run workflow**.
+3. Download **`GeminiUnityArchitect-Windows-Installer`** from **Artifacts**, run the Setup `.exe` to install the app on your PC, click **Connect with Unity**, and open Unity!

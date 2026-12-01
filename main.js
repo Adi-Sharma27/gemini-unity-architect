@@ -1,12 +1,12 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, shell } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { execSync } = require('child_process');
 
 const PORT = 7842;
 const CONFIG_DIR = path.join(app.getPath('userData'), 'GeminiUnityArchitect');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
-const UNITY_HUB_PROJECTS = path.join(process.env.APPDATA || '', 'UnityHub', 'projects-v1.json');
 
 const PLUGIN_FILES = [
   'GeminiArchitectWindow.cs',
@@ -14,22 +14,64 @@ const PLUGIN_FILES = [
   'GeminiPlayModeTester.cs'
 ];
 
+let mainWin = null;
+let tray = null;
+let isQuitting = false;
+
 let state = {
   apiKey: '',
   model: 'gemini-4-hydrogen',
   thinkingLevel: 'HIGH',
   spriteModel: 'gemini-nano-banana-2.1',
-  autoInject: true,
+  unityConnected: false,
+  unityHubExePath: '',
+  manualProjects: [],
+  discoveredProjects: [],
   injectedProjects: [],
+  openAtLogin: true,
+  minimizeToTray: true,
   logs: []
 };
+
+function normalizeWinPath(p) {
+  if (!p || typeof p !== 'string') return '';
+  return path.normalize(p.trim().replace(/^["']|["']$/g, ''));
+}
+
+function isValidUnityProject(dirPath) {
+  if (!dirPath) return false;
+  try {
+    const assetsDir = path.join(dirPath, 'Assets');
+    const settingsDir = path.join(dirPath, 'ProjectSettings');
+    return fs.existsSync(assetsDir) && fs.statSync(assetsDir).isDirectory() &&
+           fs.existsSync(settingsDir) && fs.statSync(settingsDir).isDirectory();
+  } catch (_) {
+    return false;
+  }
+}
 
 function loadConfig() {
   if (!fs.existsSync(CONFIG_DIR)) fs.mkdirSync(CONFIG_DIR, { recursive: true });
   if (fs.existsSync(CONFIG_FILE)) {
     try {
-      state = { ...state, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) };
+      const saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+      state = { ...state, ...saved };
+      if (!Array.isArray(state.manualProjects)) state.manualProjects = [];
     } catch (_) {}
+  }
+  if (!state.unityHubExePath) {
+    const candidates = [
+      'C:\\Program Files\\Unity Hub\\Unity Hub.exe',
+      'D:\\Program Files\\Unity Hub\\Unity Hub.exe',
+      'D:\\Unity Hub\\Unity Hub.exe',
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Unity Hub', 'Unity Hub.exe')
+    ];
+    for (const c of candidates) {
+      if (fs.existsSync(c)) {
+        state.unityHubExePath = c;
+        break;
+      }
+    }
   }
 }
 
@@ -40,50 +82,177 @@ function saveConfig() {
     model: state.model,
     thinkingLevel: state.thinkingLevel,
     spriteModel: state.spriteModel,
-    autoInject: state.autoInject
+    unityConnected: state.unityConnected,
+    unityHubExePath: state.unityHubExePath,
+    manualProjects: state.manualProjects,
+    openAtLogin: state.openAtLogin,
+    minimizeToTray: state.minimizeToTray
   }, null, 2));
+
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(state.openAtLogin),
+      path: process.execPath
+    });
+  } catch (_) {}
 }
 
 function addLog(msg) {
   const entry = `[${new Date().toLocaleTimeString()}] ${msg}`;
   state.logs.unshift(entry);
-  if (state.logs.length > 60) state.logs.pop();
-  BrowserWindow.getAllWindows().forEach(w => {
-    if (!w.isDestroyed()) w.webContents.send('state-updated', state);
-  });
+  if (state.logs.length > 80) state.logs.pop();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('state-updated', state);
+  }
 }
 
-function syncUnityProjects() {
-  if (!state.autoInject || !fs.existsSync(UNITY_HUB_PROJECTS)) return [];
-  const pluginDir = path.join(__dirname, 'unity-plugin');
-  const injected = [];
+// Multi-source Unity Project Discovery:
+// 1. Unity Hub JSON files (projects-v1.json, projects.json in %APPDATA% and %LOCALAPPDATA%)
+// 2. Windows Registry (HKCU\Software\Unity Technologies\Unity Editor 5.x -> RecentlyUsedProjectPaths)
+// 3. Common project folders on C:\ and D:\ drives
+function discoverAllUnityProjects() {
+  const foundSet = new Set();
 
-  try {
-    const raw = JSON.parse(fs.readFileSync(UNITY_HUB_PROJECTS, 'utf8'));
-    const projects = raw.data ? Object.keys(raw.data) : Object.keys(raw);
+  const tryAdd = (candidatePath) => {
+    const norm = normalizeWinPath(candidatePath);
+    if (norm && isValidUnityProject(norm)) {
+      foundSet.add(norm);
+    }
+  };
 
-    for (const projPath of projects) {
-      const assetsDir = path.join(projPath, 'Assets');
-      if (!fs.existsSync(assetsDir)) continue;
+  // Source 1: Unity Hub JSON files
+  const hubJsonCandidates = [
+    path.join(process.env.APPDATA || '', 'UnityHub', 'projects-v1.json'),
+    path.join(process.env.APPDATA || '', 'UnityHub', 'projects.json'),
+    path.join(process.env.LOCALAPPDATA || '', 'UnityHub', 'projects-v1.json'),
+    path.join(process.env.LOCALAPPDATA || '', 'UnityHub', 'projects.json')
+  ];
 
-      const targetEditorDir = path.join(assetsDir, 'Editor', 'GeminiArchitect');
-      fs.mkdirSync(targetEditorDir, { recursive: true });
-
-      for (const file of PLUGIN_FILES) {
-        const src = path.join(pluginDir, file);
-        const dst = path.join(targetEditorDir, file);
-        if (fs.existsSync(src)) {
-          const srcContent = fs.readFileSync(src, 'utf8');
-          const dstContent = fs.existsSync(dst) ? fs.readFileSync(dst, 'utf8') : '';
-          if (srcContent !== dstContent) {
-            fs.writeFileSync(dst, srcContent, 'utf8');
-          }
+  for (const jsonFile of hubJsonCandidates) {
+    if (!fs.existsSync(jsonFile)) continue;
+    try {
+      const raw = JSON.parse(fs.readFileSync(jsonFile, 'utf8'));
+      const container = raw.data || raw.projects || raw;
+      if (Array.isArray(container)) {
+        for (const item of container) {
+          if (typeof item === 'string') tryAdd(item);
+          else if (item && item.path) tryAdd(item.path);
+        }
+      } else if (container && typeof container === 'object') {
+        for (const [key, val] of Object.entries(container)) {
+          tryAdd(key);
+          if (val && typeof val === 'object' && val.path) tryAdd(val.path);
         }
       }
-      injected.push(projPath);
+    } catch (e) {
+      addLog(`Hub JSON read warning (${path.basename(jsonFile)}): ${e.message}`);
     }
-  } catch (err) {
-    addLog(`Unity Hub scan error: ${err.message}`);
+  }
+
+  // Source 2: Windows Registry (Unity Editor RecentlyUsedProjectPaths)
+  if (process.platform === 'win32') {
+    const regKeys = [
+      'HKCU\\Software\\Unity Technologies\\Unity Editor 5.x',
+      'HKCU\\Software\\Unity Technologies\\Unity Editor 6.x'
+    ];
+    for (const rk of regKeys) {
+      try {
+        const output = execSync(`reg query "${rk}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        const lines = output.split(/\r?\n/);
+        for (const line of lines) {
+          if (line.includes('RecentlyUsedProjectPaths')) {
+            const match = line.match(/REG_(?:SZ|BINARY)\s+(.+)$/);
+            if (match && match[1]) {
+              let val = match[1].trim();
+              // Handle hex-encoded REG_BINARY UTF-8/ASCII strings if Unity stored binary
+              if (/^[0-9A-Fa-f]+$/.test(val) && val.length > 8) {
+                const buf = Buffer.from(val, 'hex');
+                val = buf.toString('utf8').replace(/\0/g, '');
+              }
+              tryAdd(val);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  // Source 3: Scan common Unity project parent folders on C: and D:
+  const userProfile = process.env.USERPROFILE || '';
+  const commonRoots = [
+    path.join(userProfile, 'UnityProjects'),
+    path.join(userProfile, 'Documents', 'UnityProjects'),
+    path.join(userProfile, 'Documents'),
+    path.join(userProfile, 'Desktop'),
+    'D:\\UnityProjects',
+    'D:\\Unity',
+    'D:\\Projects',
+    'D:\\Games',
+    'C:\\UnityProjects'
+  ];
+
+  for (const rootDir of commonRoots) {
+    if (!fs.existsSync(rootDir)) continue;
+    try {
+      tryAdd(rootDir);
+      const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+      for (const ent of entries) {
+        if (ent.isDirectory()) {
+          tryAdd(path.join(rootDir, ent.name));
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Source 4: Previously manually connected folders
+  for (const mp of state.manualProjects) {
+    tryAdd(mp);
+  }
+
+  state.discoveredProjects = Array.from(foundSet);
+  return state.discoveredProjects;
+}
+
+function injectPluginIntoProject(projPath) {
+  const norm = normalizeWinPath(projPath);
+  if (!isValidUnityProject(norm)) return false;
+
+  const pluginDir = path.join(__dirname, 'unity-plugin');
+  const targetEditorDir = path.join(norm, 'Assets', 'Editor', 'GeminiArchitect');
+  fs.mkdirSync(targetEditorDir, { recursive: true });
+
+  for (const file of PLUGIN_FILES) {
+    const src = path.join(pluginDir, file);
+    const dst = path.join(targetEditorDir, file);
+    if (fs.existsSync(src)) {
+      const srcContent = fs.readFileSync(src, 'utf8');
+      const dstContent = fs.existsSync(dst) ? fs.readFileSync(dst, 'utf8') : '';
+      if (srcContent !== dstContent) {
+        fs.writeFileSync(dst, srcContent, 'utf8');
+      }
+    }
+  }
+  return true;
+}
+
+function syncAllConnectedProjects() {
+  const discovered = discoverAllUnityProjects();
+  if (!state.unityConnected) {
+    state.injectedProjects = [];
+    return [];
+  }
+
+  const allTargets = new Set([...discovered, ...state.manualProjects.map(normalizeWinPath)]);
+  const injected = [];
+
+  for (const proj of allTargets) {
+    try {
+      if (injectPluginIntoProject(proj)) {
+        injected.push(proj);
+      }
+    } catch (err) {
+      addLog(`Failed syncing ${proj}: ${err.message}`);
+    }
   }
 
   state.injectedProjects = injected;
@@ -91,7 +260,7 @@ function syncUnityProjects() {
 }
 
 async function callGemini({ model, thinkingLevel, systemPrompt, userPrompt, jsonMode = true }) {
-  if (!state.apiKey) throw new Error('API Key is missing. Paste your Google AI Studio key in the desktop app.');
+  if (!state.apiKey) throw new Error('API Key is missing. Paste your Google AI Studio key in Gemini Unity Architect.');
   const targetModel = model || state.model;
   const targetThinking = thinkingLevel || state.thinkingLevel;
 
@@ -159,6 +328,7 @@ function startBridgeServer() {
       res.end(JSON.stringify({
         ok: true,
         hasApiKey: Boolean(state.apiKey),
+        unityConnected: state.unityConnected,
         model: state.model,
         thinkingLevel: state.thinkingLevel,
         spriteModel: state.spriteModel,
@@ -281,47 +451,192 @@ ${payload.scriptsContext || 'None'}`;
   });
 
   server.listen(PORT, '127.0.0.1', () => {
-    addLog(`Bridge server listening on http://127.0.0.1:${PORT}`);
+    addLog(`Installed background bridge active on http://127.0.0.1:${PORT}`);
   });
 }
 
+function createTray() {
+  try {
+    // Simple 16x16 blue/cyan PNG icon buffer for Windows System Tray
+    const iconDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWklEQVR4nGNgGAWjgP6ASUpK6j8DA8N/BgYGBhQxMjIy/P///z8DAwPDfwYGBkYGBgYGBgYGRgYGhn8MDAwMjIyMjP8ZGBgY/zMwMDD+Z2BgYPrPwMDA9J+BgQEA1x8Q8Q0l4/0AAAAASUVORK5CYII=';
+    const icon = nativeImage.createFromDataURL(iconDataUrl);
+    tray = new Tray(icon);
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: 'Open Gemini Unity Architect',
+        click: () => {
+          if (mainWin) {
+            mainWin.show();
+            mainWin.focus();
+          }
+        }
+      },
+      {
+        label: 'Sync All Connected Unity Projects',
+        click: () => {
+          const synced = syncAllConnectedProjects();
+          addLog(`Tray sync complete: ${synced.length} project(s) updated.`);
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit Bridge & App',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        }
+      }
+    ]);
+    tray.setToolTip('Gemini Unity Architect (Bridge :7842)');
+    tray.setContextMenu(contextMenu);
+    tray.on('double-click', () => {
+      if (mainWin) {
+        mainWin.show();
+        mainWin.focus();
+      }
+    });
+  } catch (_) {}
+}
+
 function createWindow() {
-  const win = new BrowserWindow({
-    width: 860,
-    height: 720,
+  mainWin = new BrowserWindow({
+    width: 920,
+    height: 780,
     backgroundColor: '#0d1117',
+    title: 'Gemini Unity Architect',
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false
     }
   });
-  win.setMenuBarVisibility(false);
-  win.loadFile('index.html');
+  mainWin.setMenuBarVisibility(false);
+  mainWin.loadFile('index.html');
+
+  mainWin.on('close', (e) => {
+    if (!isQuitting && state.minimizeToTray) {
+      e.preventDefault();
+      mainWin.hide();
+      addLog('Minimized to Windows System Tray — Unity bridge remains active.');
+    }
+  });
 }
 
-app.whenReady().then(() => {
-  loadConfig();
-  syncUnityProjects();
-  if (fs.existsSync(UNITY_HUB_PROJECTS)) {
-    fs.watchFile(UNITY_HUB_PROJECTS, { interval: 3000 }, () => {
-      syncUnityProjects();
-      addLog('Unity Hub updated — synced 3 Editor plugin scripts.');
-    });
-  }
-  startBridgeServer();
-  createWindow();
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWin) {
+      if (mainWin.isMinimized()) mainWin.restore();
+      mainWin.show();
+      mainWin.focus();
+    }
+  });
+
+  app.whenReady().then(() => {
+    loadConfig();
+    discoverAllUnityProjects();
+    if (state.unityConnected) {
+      syncAllConnectedProjects();
+    }
+
+    const hubJson = path.join(process.env.APPDATA || '', 'UnityHub', 'projects-v1.json');
+    if (fs.existsSync(hubJson)) {
+      fs.watchFile(hubJson, { interval: 3000 }, () => {
+        discoverAllUnityProjects();
+        if (state.unityConnected) {
+          syncAllConnectedProjects();
+          addLog('Unity Hub change detected — synced Editor plugin.');
+        }
+      });
+    }
+
+    startBridgeServer();
+    createTray();
+    createWindow();
+  });
+}
+
+ipcMain.handle('get-state', () => {
+  discoverAllUnityProjects();
+  return state;
 });
 
-ipcMain.handle('get-state', () => state);
+ipcMain.handle('connect-unity-auto', () => {
+  state.unityConnected = true;
+  const discovered = discoverAllUnityProjects();
+  const synced = syncAllConnectedProjects();
+  saveConfig();
+  addLog(`Connected with Unity! Discovered ${discovered.length} project(s), synced plugin into ${synced.length}.`);
+  return state;
+});
+
+ipcMain.handle('browse-unity-folder', async () => {
+  const result = await dialog.showOpenDialog(mainWin, {
+    title: 'Select a Unity Project Folder (or Parent Folder containing Unity Projects)',
+    properties: ['openDirectory']
+  });
+  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+    return { canceled: true, state };
+  }
+
+  const chosen = normalizeWinPath(result.filePaths[0]);
+  let addedCount = 0;
+
+  if (isValidUnityProject(chosen)) {
+    if (!state.manualProjects.includes(chosen)) state.manualProjects.push(chosen);
+    addedCount = 1;
+  } else {
+    // Check 1 level down in case the user picked a parent folder like D:\UnityProjects
+    try {
+      const subs = fs.readdirSync(chosen, { withFileTypes: true });
+      for (const s of subs) {
+        if (!s.isDirectory()) continue;
+        const subPath = path.join(chosen, s.name);
+        if (isValidUnityProject(subPath)) {
+          if (!state.manualProjects.includes(subPath)) state.manualProjects.push(subPath);
+          addedCount++;
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (addedCount === 0) {
+    addLog(`Selected folder is not a Unity project (missing Assets/ and ProjectSettings/): ${chosen}`);
+    return { canceled: false, error: 'Selected folder does not contain Assets/ and ProjectSettings/. Pick a Unity project folder or parent workspace folder.', state };
+  }
+
+  state.unityConnected = true;
+  saveConfig();
+  const synced = syncAllConnectedProjects();
+  addLog(`Connected ${addedCount} Unity project(s) from "${chosen}". Total connected: ${synced.length}.`);
+  return { canceled: false, addedCount, state };
+});
+
+ipcMain.handle('remove-project', (_, projPath) => {
+  const norm = normalizeWinPath(projPath);
+  state.manualProjects = state.manualProjects.filter(p => normalizeWinPath(p) !== norm);
+  saveConfig();
+  syncAllConnectedProjects();
+  addLog(`Removed project from manual list: ${norm}`);
+  return state;
+});
+
 ipcMain.handle('save-settings', (_, newSettings) => {
   state = { ...state, ...newSettings };
   saveConfig();
-  syncUnityProjects();
-  addLog(`Saved settings: ${state.model} (${state.thinkingLevel}) | Sprites: ${state.spriteModel}`);
+  if (state.unityConnected) {
+    syncAllConnectedProjects();
+  }
+  addLog(`Saved settings: ${state.model} (${state.thinkingLevel}) | Auto-start: ${state.openAtLogin}`);
   return state;
 });
-ipcMain.handle('sync-now', () => {
-  const list = syncUnityProjects();
-  addLog(`Synced Unity Editor plugin into ${list.length} project(s).`);
-  return state;
+
+ipcMain.handle('launch-unity-hub', () => {
+  if (state.unityHubExePath && fs.existsSync(state.unityHubExePath)) {
+    shell.openPath(state.unityHubExePath);
+    addLog(`Launched Unity Hub: ${state.unityHubExePath}`);
+    return { ok: true };
+  }
+  return { ok: false, error: 'Unity Hub.exe not found at default path.' };
 });

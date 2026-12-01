@@ -2,36 +2,64 @@
 <html>
 <head>
   <meta charset="UTF-8" />
-  <title>Gemini Unity Architect v2 — Windows Bridge</title>
+  <title>Gemini Unity Architect — Installed Desktop App & Bridge</title>
   <style>
-    body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px; }
-    h1 { font-size: 20px; margin: 0 0 4px; color: #58a6ff; }
-    p.sub { font-size: 13px; color: #8b949e; margin: 0 0 20px; }
-    .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 22px; }
+    h1 { font-size: 20px; margin: 0 0 4px; color: #58a6ff; display: flex; align-items: center; gap: 10px; }
+    p.sub { font-size: 13px; color: #8b949e; margin: 0 0 18px; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+    .connect-banner { background: linear-gradient(135deg, #161b22 0%, #0f2438 100%); border: 1px solid #1f6feb; }
+    .connect-banner.connected { border-color: #238636; background: linear-gradient(135deg, #161b22 0%, #0d2618 100%); }
     label { display: block; font-size: 12px; color: #8b949e; margin-bottom: 6px; font-weight: 600; }
-    input, select { width: 100%; box-sizing: border-box; background: #0d1117; border: 1px solid #30363d; color: #e6edf3; padding: 8px 10px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; }
+    input[type="password"], input[type="text"], select { width: 100%; box-sizing: border-box; background: #0d1117; border: 1px solid #30363d; color: #e6edf3; padding: 8px 10px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; }
     .row { display: flex; gap: 12px; }
     .row > div { flex: 1; }
-    button { background: #238636; color: #fff; border: none; padding: 9px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; }
-    button.secondary { background: #21262d; border: 1px solid #30363d; }
+    button { background: #238636; color: #fff; border: none; padding: 9px 15px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; }
+    button.primary { background: #1f6feb; }
+    button.secondary { background: #21262d; border: 1px solid #30363d; color: #c9d1d9; }
     button:hover { opacity: 0.92; }
-    .log-box { background: #010409; border: 1px solid #30363d; border-radius: 6px; padding: 10px; height: 170px; overflow-y: auto; font-family: Consolas, monospace; font-size: 12px; color: #7ee787; }
-    .pill { display: inline-block; background: #1f6feb33; color: #58a6ff; padding: 2px 8px; border-radius: 12px; font-size: 11px; margin-left: 8px; }
-    .badges { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .badge { background: #21262d; border: 1px solid #30363d; color: #c9d1d9; font-size: 11px; padding: 4px 10px; border-radius: 999px; }
+    .log-box { background: #010409; border: 1px solid #30363d; border-radius: 6px; padding: 10px; height: 145px; overflow-y: auto; font-family: Consolas, monospace; font-size: 12px; color: #7ee787; }
+    .pill { display: inline-block; background: #1f6feb33; color: #58a6ff; padding: 2px 9px; border-radius: 12px; font-size: 11px; }
+    .pill.ok { background: #23863633; color: #3fb950; }
+    .pill.warn { background: #d2992233; color: #e3b341; }
+    .proj-list { max-height: 125px; overflow-y: auto; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 8px; margin-bottom: 10px; font-size: 12px; }
+    .proj-item { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; border-bottom: 1px solid #21262d; }
+    .proj-item:last-child { border-bottom: none; }
+    .check-row { display: flex; gap: 20px; align-items: center; margin-top: 4px; font-size: 12px; color: #c9d1d9; }
+    .check-row label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; color: #c9d1d9; cursor: pointer; }
+    .alert { color: #f85149; font-size: 12px; margin-top: 6px; }
   </style>
 </head>
 <body>
-  <h1>Gemini Unity Architect v2 <span class="pill">Bridge Active :7842</span></h1>
-  <p class="sub">Full 2D/3D/URP + ProBuilder level generator, Nano Banana 2.1 PNG sprite pipeline, and automated PlayMode runtime healer.</p>
+  <h1>
+    Gemini Unity Architect
+    <span class="pill">Installed Windows App • :7842</span>
+    <span id="connBadge" class="pill warn">Unity Not Connected</span>
+  </h1>
+  <p class="sub">Connect your Unity Hub / local Unity projects once — the AI Architect window will auto-open inside every connected Unity project.</p>
 
-  <div class="badges">
-    <span class="badge">✓ Auto PlayMode Test &amp; Runtime Fix</span>
-    <span class="badge">✓ 3D Primitives, URP Lit &amp; ProBuilder Meshes</span>
-    <span class="badge">✓ Nano Banana 2.1 Direct PNG Sprites</span>
+  <!-- Step 1: Explicit Connect with Unity Panel -->
+  <div id="connectCard" class="card connect-banner">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="font-size:14px; color:#f0f6fc;">Step 1: Connect with Unity &amp; Select Projects</strong>
+      <button class="secondary" onclick="launchHub()">Open Unity Hub</button>
+    </div>
+    <p style="font-size:12px; color:#8b949e; margin:0 0 12px;">
+      Scan Unity Hub, Windows Registry, and C:/D: drives automatically, or browse to select your Unity project folder (or parent workspace folder).
+    </p>
+    <div class="row" style="margin-bottom:10px;">
+      <button class="primary" onclick="connectAuto()">⚡ Auto-Discover &amp; Connect Unity Projects</button>
+      <button onclick="browseFolder()">📁 Browse Unity Project / Workspace Folder...</button>
+    </div>
+    <div id="folderAlert" class="alert" style="display:none;"></div>
+
+    <label>Connected Unity Projects (<span id="projCount">0</span>)</label>
+    <div id="projList" class="proj-list"></div>
   </div>
 
+  <!-- Step 2: AI Model & Installed Background Behavior -->
   <div class="card">
+    <strong style="display:block; font-size:14px; color:#f0f6fc; margin-bottom:10px;">Step 2: Gemini Model, Thinking Level &amp; Windows Integration</strong>
     <label>Google AI Studio API Key</label>
     <input id="apiKey" type="password" placeholder="AIzaSy..." />
 
@@ -55,28 +83,25 @@
           <option value="LOW">LOW (Fastest)</option>
         </select>
       </div>
-    </div>
-
-    <div class="row">
       <div>
-        <label>2D Sprite Generation Model</label>
+        <label>2D Sprite Model</label>
         <select id="spriteModel">
-          <option value="gemini-nano-banana-2.1">Nano Banana 2.1 (gemini-nano-banana-2.1)</option>
-          <option value="gemini-3.1-flash-image">Nano Banana 2 (gemini-3.1-flash-image)</option>
+          <option value="gemini-nano-banana-2.1">Nano Banana 2.1</option>
+          <option value="gemini-3.1-flash-image">Nano Banana 2</option>
         </select>
       </div>
-      <div style="display:flex; align-items:flex-end; padding-bottom:12px;">
-        <button onclick="save()" style="width:100%;">Save &amp; Sync All Unity Projects</button>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+      <div class="check-row">
+        <label><input type="checkbox" id="openAtLogin" /> Launch automatically with Windows</label>
+        <label><input type="checkbox" id="minimizeToTray" /> Keep bridge running in System Tray on close</label>
       </div>
+      <button onclick="save()">Save &amp; Sync All</button>
     </div>
   </div>
 
   <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <label style="margin:0;">Connected Unity Projects (<span id="projCount">0</span>)</label>
-      <button class="secondary" onclick="syncNow()">Re-Scan Unity Hub</button>
-    </div>
-    <div id="projList" style="font-size:12px; color:#8b949e; margin-bottom:12px;"></div>
     <label>Live Bridge Telemetry</label>
     <div id="logs" class="log-box"></div>
   </div>
@@ -89,9 +114,55 @@
       document.getElementById('model').value = state.model || 'gemini-4-hydrogen';
       document.getElementById('thinkingLevel').value = state.thinkingLevel || 'HIGH';
       document.getElementById('spriteModel').value = state.spriteModel || 'gemini-nano-banana-2.1';
-      document.getElementById('projCount').innerText = (state.injectedProjects || []).length;
-      document.getElementById('projList').innerHTML = (state.injectedProjects || []).map(p => `• ${p}`).join('<br/>') || 'No Unity Hub projects detected yet.';
+      document.getElementById('openAtLogin').checked = Boolean(state.openAtLogin);
+      document.getElementById('minimizeToTray').checked = Boolean(state.minimizeToTray);
+
+      const badge = document.getElementById('connBadge');
+      const card = document.getElementById('connectCard');
+      const connectedCount = (state.injectedProjects || []).length;
+
+      if (state.unityConnected && connectedCount > 0) {
+        badge.className = 'pill ok';
+        badge.innerText = `Connected (${connectedCount} Project${connectedCount > 1 ? 's' : ''})`;
+        card.className = 'card connect-banner connected';
+      } else {
+        badge.className = 'pill warn';
+        badge.innerText = 'Action Needed: Connect Unity';
+        card.className = 'card connect-banner';
+      }
+
+      document.getElementById('projCount').innerText = connectedCount;
+      const listEl = document.getElementById('projList');
+      if (connectedCount > 0) {
+        listEl.innerHTML = state.injectedProjects.map(p =>
+          `<div class="proj-item"><span style="color:#7ee787;">✓ ${p}</span></div>`
+        ).join('');
+      } else if ((state.discoveredProjects || []).length > 0) {
+        listEl.innerHTML = state.discoveredProjects.map(p =>
+          `<div class="proj-item"><span style="color:#e3b341;">Found (Click Auto-Discover to link): ${p}</span></div>`
+        ).join('');
+      } else {
+        listEl.innerHTML = '<div style="color:#8b949e; padding:4px;">No Unity projects linked yet. Click "Browse Unity Project / Workspace Folder..." to select your Unity project folder.</div>';
+      }
+
       document.getElementById('logs').innerHTML = (state.logs || []).map(l => `<div>${l}</div>`).join('');
+    }
+
+    async function connectAuto() {
+      document.getElementById('folderAlert').style.display = 'none';
+      const state = await ipcRenderer.invoke('connect-unity-auto');
+      render(state);
+    }
+
+    async function browseFolder() {
+      const alertEl = document.getElementById('folderAlert');
+      alertEl.style.display = 'none';
+      const res = await ipcRenderer.invoke('browse-unity-folder');
+      if (res.error) {
+        alertEl.innerText = res.error;
+        alertEl.style.display = 'block';
+      }
+      render(res.state);
     }
 
     async function save() {
@@ -99,14 +170,20 @@
         apiKey: document.getElementById('apiKey').value.trim(),
         model: document.getElementById('model').value,
         thinkingLevel: document.getElementById('thinkingLevel').value,
-        spriteModel: document.getElementById('spriteModel').value
+        spriteModel: document.getElementById('spriteModel').value,
+        openAtLogin: document.getElementById('openAtLogin').checked,
+        minimizeToTray: document.getElementById('minimizeToTray').checked
       });
       render(state);
     }
 
-    async function syncNow() {
-      const state = await ipcRenderer.invoke('sync-now');
-      render(state);
+    async function launchHub() {
+      const res = await ipcRenderer.invoke('launch-unity-hub');
+      if (!res.ok) {
+        const alertEl = document.getElementById('folderAlert');
+        alertEl.innerText = res.error;
+        alertEl.style.display = 'block';
+      }
     }
 
     ipcRenderer.on('state-updated', (_, state) => render(state));

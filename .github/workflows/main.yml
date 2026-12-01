@@ -1,4 +1,4 @@
-name: Build Windows EXE (Gemini Unity Architect)
+name: Build Windows Installer (Gemini Unity Architect)
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
+  build-windows-installer:
     runs-on: windows-latest
 
     steps:
@@ -24,14 +24,14 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Package Windows Portable EXE
+      - name: Build Windows Setup Installer (.exe)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npm run build-exe
+        run: npm run build-installer
 
-      - name: Upload Windows EXE Artifact
+      - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GeminiUnityArchitect-Windows-EXE
-          path: dist/*.exe
+          name: GeminiUnityArchitect-Windows-Installer
+          path: dist/*Setup*.exe
           if-no-files-found: error
